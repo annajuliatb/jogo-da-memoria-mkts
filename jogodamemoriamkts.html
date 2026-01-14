@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="pt-BR" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jogo da Memória</title>
+
+  <script>
+  
+    window.elementSdk = window.elementSdk || (function() {
+      let config = {};
+      let onConfigChange = null;
+      return {
+        init(options = {}) {
+          config = Object.assign({}, options.defaultConfig || {});
+          onConfigChange = options.onConfigChange || (function() {});
+          this.config = config;
+          // asynchronously call onConfigChange so init flow matches SDK behavior
+          Promise.resolve().then(() => onConfigChange(this.config));
+        },
+        setConfig(newConfig = {}) {
+          config = Object.assign({}, config, newConfig);
+          this.config = config;
+          if (typeof onConfigChange === 'function') onConfigChange(this.config);
+        },
+        getConfig() {
+          return Object.assign({}, config);
+        }
+      };
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap');
+    
+    * {
+      font-family: 'Poppins', sans-serif;
+    }
+    
+    .card {
+      perspective: 1000px;
+      cursor: pointer;
+      transition: transform 0.3s ease;
+    }
+    
+    .card:hover {
+      transform: scale(1.05);
+    }
+    
+    .card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transition: transform 0.6s;
+      transform-style: preserve-3d;
+    }
+    
+    .card.flipped .card-inner {
+      transform: rotateY(180deg);
+    }
+    
+    .card-front, .card-back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    
+    .card-front {
+      background: linear-gradient(135deg, #7dd3c0 0%, #5fb8a8 100%);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    
+    .card-back {
+      background: white;
+      transform: rotateY(180deg);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      border: 3px solid #7dd3c0;
+    }
+    
+    #matchedContainer {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      align-items: center;
+      max-width: 520px;
+      margin-top: 8px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .matched-card {
+      min-width: 56px;
+      height: 56px;
+      background: transparent;
+      border-radius: 10px;
+      border: none;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: none;
+      opacity: 1;
+    }
+
+    .matched-card .icon-svg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    
+    .heart {
+      font-size: 32px;
+      display: inline-block;
+      animation: heartbeat 1.5s ease-in-out infinite;
+    }
+    
+    @keyframes heartbeat {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+    
+    .message-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      animation: fadeIn 0.3s ease;
+    }
+    
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    
+    .message-box {
+      background: white;
+      padding: 40px 60px;
+      border-radius: 20px;
+      text-align: center;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+      animation: slideUp 0.4s ease;
+    }
+    
+    @keyframes slideUp {
+      from { transform: translateY(50px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    
+    .icon-svg {
+      width: 60%;
+      height: 60%;
+      object-fit: contain;
+    }
+
+    /* Static square board */
+    #gameBoard {
+      width: 520px;
+      height: 520px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-auto-rows: 1fr;
+      gap: 16px;
+    }
+
+    .card {
+      width: 100%;
+      height: 100%;
+    }
+
+    .card-inner {
+      height: 100%;
+    }
+
+    .card-front, .card-back {
+      width: 100%;
+      height: 100%;
+      border-radius: 12px;
+    }
+
+    .card.matched {
+      opacity: 0.35;
+      cursor: default;
+      pointer-events: none;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full">
+  <div id="app" class="w-full h-full" style="background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);">
+   <div class="w-full h-full flex flex-col items-center justify-center p-8">
+    <h1 id="gameTitle" class="text-5xl font-bold mb-8" style="color: #000000;">Jogo da Memória</h1>
+    <div class="flex gap-4 mb-6"><button id="undoBtn" class="px-6 py-3 font-semibold rounded-lg shadow-lg transition-all hover:shadow-xl" style="background: #ff8c42; color: white;"> Voltar uma Jogada </button> <button id="restartBtn" class="px-6 py-3 font-semibold rounded-lg shadow-lg transition-all hover:shadow-xl" style="background: #7dd3c0; color: white;"> Reiniciar </button> <button id="hintBtn" class="px-6 py-3 font-semibold rounded-lg shadow-lg transition-all hover:shadow-xl" style="background: #ff8c42; color: white;"> Dica </button>
+    </div>
+    <div id="lives" class="flex gap-2 mb-6"></div>
+    <div id="errorMessage" class="text-xl font-semibold mb-4" style="color: #ff8c42; min-height: 30px;"></div>
+    <div id="gameBoard" class="mb-8"></div>
+    <div id="matchedContainer" class="flex gap-3 justify-center items-center" style="max-width: 520px; overflow-x:auto; white-space:nowrap;"></div>
+   </div>
+   <div id="messageOverlay" style="display: none;"></div>
+  </div>
+  <script>
+    const defaultConfig = {
+      game_title: "Jogo da Memória",
+      win_message: "Parabéns, você venceu!",
+      lose_message: "Poxa, suas vidas acabaram. Tente Novamente",
+      try_again_message: "Tente novamente",
+      try_again_button_text: "Tentar novamente",
+      undo_button_text: "Voltar uma Jogada",
+      restart_button_text: "Reiniciar",
+      hint_button_text: "Dica",
+      primary_color: "#7dd3c0",
+      secondary_color: "#ff8c42",
+      text_color: "#000000",
+      background_color: "#f8f9fa"
+    };
+
+
+
+    const cardImages = {
+      cart: '<svg class="icon-svg" viewBox="0 0 100 100"><rect x="20" y="30" width="60" height="50" rx="5" fill="#7dd3c0" stroke="#000" stroke-width="2"/><circle cx="35" cy="85" r="5" fill="#000"/><circle cx="65" cy="85" r="5" fill="#000"/><path d="M25 30 L20 15 L10 15" stroke="#000" stroke-width="2" fill="none"/><line x1="30" y1="45" x2="70" y2="45" stroke="#fff" stroke-width="2"/><line x1="30" y1="55" x2="70" y2="55" stroke="#fff" stroke-width="2"/></svg>',
+      smartphone: '<svg class="icon-svg" viewBox="0 0 100 100"><rect x="30" y="10" width="40" height="80" rx="5" fill="#000" stroke="#333" stroke-width="2"/><rect x="33" y="15" width="34" height="60" fill="#4a9eff"/><circle cx="50" cy="83" r="4" fill="#fff"/></svg>',
+      orange: '<svg class="icon-svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="#ff8c42"/><ellipse cx="50" cy="50" rx="25" ry="30" fill="#ffa55e"/><path d="M50 20 Q55 15 50 10" stroke="#2d5016" stroke-width="2" fill="none"/><ellipse cx="50" cy="12" rx="8" ry="4" fill="#2d5016"/></svg>',
+      computer: '<svg class="icon-svg" viewBox="0 0 100 100"><rect x="15" y="25" width="70" height="45" rx="3" fill="#333" stroke="#000" stroke-width="2"/><rect x="20" y="30" width="60" height="35" fill="#4a9eff"/><rect x="40" y="70" width="20" height="5" fill="#333"/><rect x="30" y="75" width="40" height="3" rx="1" fill="#333"/></svg>',
+      store: '<svg class="icon-svg" viewBox="0 0 100 100"><path d="M20 40 L50 15 L80 40 L80 85 L20 85 Z" fill="#7dd3c0" stroke="#000" stroke-width="2"/><rect x="40" y="55" width="20" height="30" fill="#8b4513"/><rect x="30" y="45" width="15" height="15" fill="#87ceeb"/><rect x="55" y="45" width="15" height="15" fill="#87ceeb"/><path d="M15 40 L85 40" stroke="#ff8c42" stroke-width="4"/></svg>',
+      delivery: '<svg class="icon-svg" viewBox="0 0 100 100"><ellipse cx="50" cy="70" rx="35" ry="8" fill="#ccc"/><path d="M50 30 Q45 25 45 20 L55 20 Q55 25 50 30" fill="#ff8c42"/><circle cx="50" cy="45" r="15" fill="#ffe0b2" stroke="#000" stroke-width="2"/><rect x="43" y="58" width="14" height="20" fill="#2196f3"/><rect x="40" y="75" width="20" height="8" rx="4" fill="#333"/><circle cx="42" cy="83" r="5" fill="#000"/><circle cx="58" cy="83" r="5" fill="#000"/><rect x="35" y="55" width="30" height="15" fill="#ff8c42"/></svg>'
+    };
+
+    let gameState = {
+      cards: [],
+      flippedCards: [],
+      matchedPairs: [],
+      lives: 3,
+      history: [],
+      canFlip: true
+    };
+
+    function createCard(id, type) {
+      return { id, type, matched: false };
+    }
+
+    function shuffleArray(array) {
+      const newArray = [...array];
+      for (let i = newArray.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
+      }
+      return newArray;
+    }
+
+    function initGame() {
+      const types = ['cart', 'smartphone', 'orange', 'computer', 'store', 'delivery'];
+      const cards = [];
+      types.forEach((type, index) => {
+        cards.push(createCard(index * 2, type));
+        cards.push(createCard(index * 2 + 1, type));
+      });
+      
+      gameState.cards = shuffleArray(cards);
+      gameState.flippedCards = [];
+      gameState.matchedPairs = [];
+      gameState.lives = 3;
+      gameState.history = [];
+      gameState.canFlip = true;
+      
+      renderGame();
+    }
+
+    function renderGame() {
+      renderLives();
+      renderBoard();
+      renderMatched();
+      updateButtons();
+    }
+
+    function renderLives() {
+      const livesContainer = document.getElementById('lives');
+      livesContainer.innerHTML = '';
+      for (let i = 0; i < gameState.lives; i++) {
+        const heart = document.createElement('span');
+        heart.className = 'heart';
+        heart.textContent = '🧡';
+        livesContainer.appendChild(heart);
+      }
+    }
+
+    function renderBoard() {
+      const board = document.getElementById('gameBoard');
+      board.innerHTML = '';
+
+      gameState.cards.forEach((card, index) => {
+        const cardEl = document.createElement('div');
+        cardEl.className = 'card';
+
+        // keep slot in place even if matched
+        if (card.matched) {
+          cardEl.classList.add('matched');
+        }
+
+        if (gameState.flippedCards.includes(index)) {
+          cardEl.classList.add('flipped');
+        }
+
+        cardEl.innerHTML = `
+          <div class="card-inner">
+            <div class="card-front">
+              <span style="font-size: 48px; color: white;">?</span>
+            </div>
+            <div class="card-back">
+              ${card.matched ? '' : cardImages[card.type]}
+            </div>
+          </div>
+        `;
+
+        // only allow flipping if card isn't already matched
+        if (!card.matched) {
+          cardEl.addEventListener('click', () => flipCard(index));
+        }
+
+        board.appendChild(cardEl);
+      });
+    }
+
+    function renderMatched() {
+      const container = document.getElementById('matchedContainer');
+      container.innerHTML = '';
+      
+      gameState.matchedPairs.forEach(type => {
+        const matchedCard = document.createElement('div');
+        matchedCard.className = 'matched-card';
+        matchedCard.innerHTML = cardImages[type];
+        container.appendChild(matchedCard);
+      });
+    }
+
+    function flipCard(index) {
+      if (!gameState.canFlip) return;
+      if (gameState.flippedCards.includes(index)) return;
+      if (gameState.flippedCards.length >= 2) return;
+      if (gameState.cards[index].matched) return;
+      
+      // Save the current state before starting a new move (so undo can revert to it)
+      if (gameState.flippedCards.length === 0) saveHistory();
+      
+      gameState.flippedCards.push(index);
+      renderBoard();
+      updateButtons();
+      
+      if (gameState.flippedCards.length === 2) {
+        gameState.canFlip = false;
+        checkMatch();
+        updateButtons();
+      }
+    }
+
+    function checkMatch() {
+      const [index1, index2] = gameState.flippedCards;
+      const card1 = gameState.cards[index1];
+      const card2 = gameState.cards[index2];
+      
+      if (card1.type === card2.type) {
+        setTimeout(() => {
+          saveHistory();
+          card1.matched = true;
+          card2.matched = true;
+          gameState.matchedPairs.push(card1.type);
+          gameState.flippedCards = [];
+          gameState.canFlip = true;
+          clearErrorMessage();
+          renderGame();
+          
+          if (gameState.matchedPairs.length === 6) {
+            showMessage(window.elementSdk?.config?.win_message || defaultConfig.win_message, true);
+          }
+        }, 800);
+      } else {
+        // wrong match: show a brief message and flip back (no lives consumed)
+        showErrorMessage(window.elementSdk?.config?.try_again_message || defaultConfig.try_again_message);
+        setTimeout(() => {
+          gameState.flippedCards = [];
+          gameState.canFlip = true;
+          clearErrorMessage();
+          renderBoard();
+          updateButtons();
+        }, 1500);
+      }
+    }
+
+    function saveHistory() {
+      gameState.history.push({
+        cards: JSON.parse(JSON.stringify(gameState.cards)),
+        matchedPairs: [...gameState.matchedPairs],
+        lives: gameState.lives
+      });
+    }
+
+    function undoMove() {
+      if (gameState.history.length === 0) return;
+      if (gameState.lives <= 0) return;
+      
+      gameState.lives--;
+      const previousState = gameState.history.pop();
+      gameState.cards = previousState.cards;
+      gameState.matchedPairs = previousState.matchedPairs;
+      gameState.flippedCards = [];
+      gameState.canFlip = true;
+      
+      clearErrorMessage();
+      renderGame();
+      
+      if (gameState.lives === 0) {
+        setTimeout(() => gameOver(), 500);
+      }
+    }
+
+    function giveHint() {
+      if (gameState.flippedCards.length !== 1) return;
+      if (gameState.lives <= 0) return;
+      
+      gameState.lives--;
+      const flippedIndex = gameState.flippedCards[0];
+      const flippedType = gameState.cards[flippedIndex].type;
+      
+      const pairIndex = gameState.cards.findIndex((card, index) => 
+        card.type === flippedType && index !== flippedIndex && !card.matched
+      );
+      
+      if (pairIndex !== -1) {
+        gameState.flippedCards.push(pairIndex);
+        renderBoard();
+        gameState.canFlip = false;
+        setTimeout(() => checkMatch(), 1000);
+      }
+      
+      renderLives();
+      updateButtons();
+      
+      if (gameState.lives === 0 && gameState.matchedPairs.length < 6) {
+        setTimeout(() => gameOver(), 500);
+      }
+    }
+
+    function gameOver() {
+      // prevent further interaction while the game over popup is shown
+      gameState.canFlip = false;
+      showMessage(window.elementSdk?.config?.lose_message || defaultConfig.lose_message, false);
+    }
+
+    function showMessage(message, isWin) {
+      const overlay = document.getElementById('messageOverlay');
+      // apply overlay class so it covers the whole viewport and is on top
+      overlay.className = 'message-overlay';
+      const tryAgainText = window.elementSdk?.config?.try_again_button_text || defaultConfig.try_again_button_text || 'Tentar novamente';
+      const buttonColor = window.elementSdk?.config?.primary_color || defaultConfig.primary_color;
+
+      overlay.innerHTML = `
+        <div class="message-box">
+          <div style="font-size: 64px; margin-bottom: 20px;">${isWin ? '🎉' : '💔'}</div>
+          <h2 class="text-3xl font-bold mb-4" style="color: #000000;">${message}</h2>
+          ${!isWin ? `<button id="tryAgainBtn" class="px-8 py-3 font-semibold rounded-lg shadow-lg mt-4" style="background: ${buttonColor}; color: white;">${tryAgainText}</button>` : ''}
+        </div>
+      `;
+      overlay.style.display = 'flex';
+
+      if (!isWin) {
+        document.getElementById('tryAgainBtn').addEventListener('click', () => {
+          overlay.style.display = 'none';
+          overlay.className = '';
+          initGame();
+        });
+      }
+
+      if (isWin) {
+        setTimeout(() => {
+          overlay.style.display = 'none';
+          overlay.className = '';
+        }, 3000);
+      }
+    }
+
+    function showErrorMessage(message) {
+      const errorEl = document.getElementById('errorMessage');
+      errorEl.textContent = message;
+    }
+
+    function clearErrorMessage() {
+      const errorEl = document.getElementById('errorMessage');
+      errorEl.textContent = '';
+    }
+
+    function updateButtons() {
+      const undoBtn = document.getElementById('undoBtn');
+      const hintBtn = document.getElementById('hintBtn');
+      
+      undoBtn.disabled = gameState.history.length === 0 || gameState.lives === 0;
+      hintBtn.disabled = gameState.flippedCards.length !== 1 || gameState.lives === 0;
+      
+      undoBtn.style.opacity = undoBtn.disabled ? '0.5' : '1';
+      hintBtn.style.opacity = hintBtn.disabled ? '0.5' : '1';
+      undoBtn.style.cursor = undoBtn.disabled ? 'not-allowed' : 'pointer';
+      hintBtn.style.cursor = hintBtn.disabled ? 'not-allowed' : 'pointer';
+    }
+
+    document.getElementById('undoBtn').addEventListener('click', undoMove);
+    document.getElementById('restartBtn').addEventListener('click', initGame);
+    document.getElementById('hintBtn').addEventListener('click', giveHint);
+
+    async function onConfigChange(config) {
+      const titleEl = document.getElementById('gameTitle');
+      const undoBtn = document.getElementById('undoBtn');
+      const restartBtn = document.getElementById('restartBtn');
+      const hintBtn = document.getElementById('hintBtn');
+      
+      titleEl.textContent = config.game_title || defaultConfig.game_title;
+      undoBtn.textContent = config.undo_button_text || defaultConfig.undo_button_text;
+      restartBtn.textContent = config.restart_button_text || defaultConfig.restart_button_text;
+      hintBtn.textContent = config.hint_button_text || defaultConfig.hint_button_text;
+      
+      const primaryColor = config.primary_color || defaultConfig.primary_color;
+      const secondaryColor = config.secondary_color || defaultConfig.secondary_color;
+      const textColor = config.text_color || defaultConfig.text_color;
+      const backgroundColor = config.background_color || defaultConfig.background_color;
+      
+      titleEl.style.color = textColor;
+      document.getElementById('app').style.background = `linear-gradient(135deg, ${backgroundColor} 0%, #e9ecef 100%)`;
+      
+      undoBtn.style.background = secondaryColor;
+      hintBtn.style.background = secondaryColor;
+      restartBtn.style.background = primaryColor;
+      
+      document.querySelectorAll('.card-front').forEach(el => {
+        el.style.background = `linear-gradient(135deg, ${primaryColor} 0%, #5fb8a8 100%)`;
+      });
+      
+      document.querySelectorAll('.card-back').forEach(el => {
+        el.style.borderColor = primaryColor;
+      });
+      
+      document.querySelectorAll('.matched-card').forEach(el => {
+        el.style.borderColor = primaryColor;
+      });
+    }
+
+    // Initialize local elementSdk (shim if the real SDK is not present) with a simple configuration API
+    window.elementSdk.init({
+      defaultConfig,
+      onConfigChange
+    });
+
+    initGame();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9bde41577772125c',t:'MTc2ODQwNTQ3Mi4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
